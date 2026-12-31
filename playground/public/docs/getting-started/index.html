@@ -50,26 +50,47 @@
 <a class="doc-nav-link" href="../security/">Security</a>
 <span class="doc-nav-label">Community</span>
 <a class="doc-nav-link" href="../roadmap/">Roadmap</a></nav></details>
-      <div class="docs-layout"><main id="main" class="docs-main"><div class="article-hero"><span class="docs-eyebrow"><i></i> START HERE</span><h1>Quickstart</h1><p>Install Retrace and recover your first workflow.</p></div><article class="markdown-body"><p>For Python developers with small local data pipelines. You need Python 3.11 or newer
-and a local disk. No containers, cloud accounts, or API keys are required.</p>
+      <div class="docs-layout"><main id="main" class="docs-main"><div class="article-hero"><span class="docs-eyebrow"><i></i> START HERE</span><h1>Quickstart</h1><p>Install Retrace and recover your first workflow.</p></div><article class="markdown-body"><p>For Python developers with small local data pipelines. Start in an empty folder on a local
+disk with Python 3.11 or newer and Git on your PATH. No containers, cloud accounts, or
+API keys are required. Use the same terminal throughout.</p>
 <h2 id="1-install">1. Install</h2>
 <pre><code class="language-sh">python -m venv .venv
 </code></pre>
-<p>Activate with <code>source .venv/bin/activate</code> on macOS/Linux, or
-<code>.venv\Scripts\Activate.ps1</code> in Windows PowerShell. Then:</p>
-<pre><code class="language-sh">python -m pip install git+https://github.com/Sanjays2402/retrace.git
+<p><strong>macOS/Linux</strong></p>
+<pre><code class="language-sh">source .venv/bin/activate
+python -m pip install git+https://github.com/Sanjays2402/retrace.git
 retrace --version
+</code></pre>
+<p><strong>Windows PowerShell</strong></p>
+<p>You can use the virtual environment directly, even if your execution policy blocks
+<code>.\.venv\Scripts\Activate.ps1</code>. The call operator <code>&amp;</code> runs the path stored in <code>$retrace</code>.</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe -m pip install git+https://github.com/Sanjays2402/retrace.git
+$retrace = '.\.venv\Scripts\retrace.exe'
+&amp; $retrace --version
 </code></pre>
 <p>This installs from GitHub. PyPI publication is pending; <code>pip install retrace-engine</code>
 is not the documented installation path yet. Releases also provide wheel downloads.</p>
 <h2 id="2-run-crash-recover">2. Run, crash, recover</h2>
+<p>The demo stops deliberately during embedding. <strong>Exit code 86 is expected.</strong> Copy the
+ID printed after <code>Run:</code> and replace <code>RUN_ID</code> below. The two-second wait lets the
+first worker's lease expire.</p>
+<p><strong>macOS/Linux</strong></p>
 <pre><code class="language-sh">retrace --db first-run.db --lease-ttl 1.5 demo --crash
 </code></pre>
-<p>Exit code <strong>86 is expected</strong>: the demo deliberately stops during embedding.
-Copy the printed run ID. Wait two seconds for its lease to expire, then replace RUN_ID:</p>
-<pre><code class="language-sh">retrace --db first-run.db resume retrace.demo:workflow RUN_ID
+<pre><code class="language-sh">sleep 2
+retrace --db first-run.db resume retrace.demo:workflow RUN_ID
 retrace --db first-run.db inspect RUN_ID
 retrace --db first-run.db serve
+</code></pre>
+<p><strong>Windows PowerShell</strong></p>
+<pre><code class="language-powershell">&amp; $retrace --db first-run.db --lease-ttl 1.5 demo --crash
+$LASTEXITCODE
+</code></pre>
+<pre><code class="language-powershell">$runId = 'RUN_ID'
+Start-Sleep -Seconds 2
+&amp; $retrace --db first-run.db resume retrace.demo:workflow $runId
+&amp; $retrace --db first-run.db inspect $runId
+&amp; $retrace --db first-run.db serve
 </code></pre>
 <p>Open http://127.0.0.1:7760. The run should be succeeded, the report should contain
 512 simulated vectors, and the attempt timeline should retain interrupted work.
@@ -77,8 +98,16 @@ Select <code>ingest</code>: it should still have one attempt. Completed tasks we
 <p>This demo simulates document indexing. To see an actual file/API integration, continue
 with <a href="../examples/">the examples</a>.</p>
 <h2 id="3-export-evidence">3. Export evidence</h2>
+<p>Stop the inspector with Ctrl+C in the same terminal before exporting.</p>
+<p><strong>macOS/Linux</strong></p>
 <pre><code class="language-sh">retrace --db first-run.db events RUN_ID &gt; events.jsonl
 retrace --db first-run.db trace RUN_ID &gt; trace.json
+</code></pre>
+<p><strong>Windows PowerShell</strong></p>
+<p>In Windows PowerShell 5.1, <code>&gt;</code> writes UTF-16 by default. These commands keep the
+demo's JSON readable by UTF-8 tools. Retrace escapes non-ASCII characters in JSON.</p>
+<pre><code class="language-powershell">&amp; $retrace --db first-run.db events $runId | Set-Content -Encoding Ascii events.jsonl
+&amp; $retrace --db first-run.db trace $runId | Set-Content -Encoding Ascii trace.json
 </code></pre>
 <p>The inspector also offers trace downloads and permalinks to individual steps.
 Keep the database: deleting it deletes the checkpoints.</p>

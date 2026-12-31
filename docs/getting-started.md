@@ -1,7 +1,8 @@
 # Your first recovered workflow
 
-For Python developers with small local data pipelines. You need Python 3.11 or newer
-and a local disk. No containers, cloud accounts, or API keys are required.
+For Python developers with small local data pipelines. Start in an empty folder on a local
+disk with Python 3.11 or newer and Git on your PATH. No containers, cloud accounts, or
+API keys are required. Use the same terminal throughout.
 
 ## 1. Install
 
@@ -9,12 +10,23 @@ and a local disk. No containers, cloud accounts, or API keys are required.
 python -m venv .venv
 ```
 
-Activate with `source .venv/bin/activate` on macOS/Linux, or
-`.venv\Scripts\Activate.ps1` in Windows PowerShell. Then:
+**macOS/Linux**
 
 ```sh
+source .venv/bin/activate
 python -m pip install git+https://github.com/Sanjays2402/retrace.git
 retrace --version
+```
+
+**Windows PowerShell**
+
+You can use the virtual environment directly, even if your execution policy blocks
+`.\.venv\Scripts\Activate.ps1`. The call operator `&` runs the path stored in `$retrace`.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install git+https://github.com/Sanjays2402/retrace.git
+$retrace = '.\.venv\Scripts\retrace.exe'
+& $retrace --version
 ```
 
 This installs from GitHub. PyPI publication is pending; `pip install retrace-engine`
@@ -22,17 +34,36 @@ is not the documented installation path yet. Releases also provide wheel downloa
 
 ## 2. Run, crash, recover
 
+The demo stops deliberately during embedding. **Exit code 86 is expected.** Copy the
+ID printed after `Run:` and replace `RUN_ID` below. The two-second wait lets the
+first worker's lease expire.
+
+**macOS/Linux**
+
 ```sh
 retrace --db first-run.db --lease-ttl 1.5 demo --crash
 ```
 
-Exit code **86 is expected**: the demo deliberately stops during embedding.
-Copy the printed run ID. Wait two seconds for its lease to expire, then replace RUN_ID:
-
 ```sh
+sleep 2
 retrace --db first-run.db resume retrace.demo:workflow RUN_ID
 retrace --db first-run.db inspect RUN_ID
 retrace --db first-run.db serve
+```
+
+**Windows PowerShell**
+
+```powershell
+& $retrace --db first-run.db --lease-ttl 1.5 demo --crash
+$LASTEXITCODE
+```
+
+```powershell
+$runId = 'RUN_ID'
+Start-Sleep -Seconds 2
+& $retrace --db first-run.db resume retrace.demo:workflow $runId
+& $retrace --db first-run.db inspect $runId
+& $retrace --db first-run.db serve
 ```
 
 Open http://127.0.0.1:7760. The run should be succeeded, the report should contain
@@ -44,9 +75,23 @@ with [the examples](examples.md).
 
 ## 3. Export evidence
 
+Stop the inspector with Ctrl+C in the same terminal before exporting.
+
+**macOS/Linux**
+
 ```sh
 retrace --db first-run.db events RUN_ID > events.jsonl
 retrace --db first-run.db trace RUN_ID > trace.json
+```
+
+**Windows PowerShell**
+
+In Windows PowerShell 5.1, `>` writes UTF-16 by default. These commands keep the
+demo's JSON readable by UTF-8 tools. Retrace escapes non-ASCII characters in JSON.
+
+```powershell
+& $retrace --db first-run.db events $runId | Set-Content -Encoding Ascii events.jsonl
+& $retrace --db first-run.db trace $runId | Set-Content -Encoding Ascii trace.json
 ```
 
 The inspector also offers trace downloads and permalinks to individual steps.
