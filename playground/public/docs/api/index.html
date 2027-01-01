@@ -224,6 +224,10 @@ runs at submission time. <code>Store.create</code> raises <code>QueueFull</code>
 submission key returns its existing ID. <code>Store.queue_stats()</code> reports counts and
 <code>oldest_ready_age_seconds</code>, or <code>None</code> when no run is eligible. A direct <code>Engine.resume</code> can
 still claim past the worker cap for manual recovery.</p>
+<p>Run <code>retrace --db jobs.db queue --format table</code> to see counts, limits, and the oldest
+eligible wait per definition. The first eight characters of the fingerprint distinguish
+definitions with the same name. A missing limit reads <code>unlimited</code>, and <code>-</code> means no run
+is eligible. Omit <code>--format table</code> to keep the default JSON output.</p>
 <p>Pass <code>stop_event=asyncio.Event()</code> and <code>drain_timeout=30</code> to <code>Worker.serve</code> to request a
 graceful stop. Once the event is set, the worker claims no more runs. It waits up to the
 timeout for owned runs to finish, then cancels remaining coroutines, marks their attempts
@@ -311,8 +315,13 @@ The table layout may change between versions, so scripts should keep using the d
 slow completion, recurring failed attempts, and running jobs whose worker leases expired.
 Metrics are computed from the real SQLite database independently of the loaded run list.</p>
 <pre><code class="language-bash">retrace --db jobs.db health
+retrace --db jobs.db health --format table
 retrace --db jobs.db health --hours 168 &gt; weekly-health.json
 </code></pre>
+<p>The table shows runs, failure rate, p95 completion time, and expired leases for each
+definition. A dash means there are no completed runs for that measurement. With thresholds,
+the table also shows each definition's status and the overall decision. The exit codes
+are the same as for the default JSON output.</p>
 <pre><code class="language-python">from retrace.health import workflow_health
 
 with Store(&quot;jobs.db&quot;, readonly=True) as store:

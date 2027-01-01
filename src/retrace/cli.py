@@ -148,6 +148,62 @@ def _runs_table(runs: list[dict], now: float) -> str:
     return _table(rows)
 
 
+def _health_table(metrics: dict) -> str:
+    checks = metrics.get("checks")
+    statuses = {w["fingerprint"]: w["status"] for w in checks["workflows"]} if checks else {}
+    header = ("WORKFLOW", "DEFINITION", "RUNS", "FAILURE RATE", "P95", "EXPIRED LEASES")
+    rows = [header + (("CHECK",) if checks else ())]
+    for item in metrics["workflows"]:
+        rate = item["failure_rate"]
+        p95 = item["p95_completion_seconds"]
+        fingerprint = item["fingerprint"]
+        row = (
+            item["name"],
+            fingerprint[:8],
+            str(item["runs"]),
+            f"{rate:.1%}" if rate is not None else "-",
+            _elapsed(p95) if p95 is not None else "-",
+            str(item["expired_leases"]),
+        )
+        rows.append(row + ((statuses[fingerprint],) if checks else ()))
+
+    lines = [_table(rows)]
+    if metrics["truncated"]:
+        lines.append(
+            f"Showing the latest {metrics['sampled_runs']} of {metrics['matched_runs']} runs."
+        )
+    if checks:
+        lines.append(f"Overall: {checks['status']}")
+    return "\n".join(lines)
+
+
+def _queue_table(queues: list[dict]) -> str:
+    counts = ("ready", "delayed", "paused", "waiting", "active", "recoverable")
+    rows = [
+        (
+            "WORKFLOW",
+            "DEFINITION",
+            *(key.upper() for key in counts),
+            "MAX ACTIVE",
+            "MAX QUEUED",
+            "OLDEST WAIT",
+        )
+    ]
+    for item in queues:
+        age = item["oldest_ready_age_seconds"]
+        rows.append(
+            (
+                item["name"],
+                item["fingerprint"][:8],
+                *(str(item[key]) for key in counts),
+                str(item["max_active"]) if item["max_active"] is not None else "unlimited",
+                str(item["max_queued"]) if item["max_queued"] is not None else "unlimited",
+                _elapsed(age) if age is not None else "-",
+            )
+        )
+    return _table(rows)
+
+
 def _print_events(store: Store, run_id: str, cursor: int, follow: bool, interval: float) -> None:
     """Print the journal as JSONL, optionally until the run reaches a final status."""
     while True:
@@ -260,9 +316,13 @@ def parser() -> argparse.ArgumentParser:
     runs.add_argument("--status", action="append", help="run status; repeat to match several")
     runs.add_argument("--workflow", help="exact workflow name, across versions")
     runs.add_argument("--before", metavar="RUN_ID", help="list runs older than this run")
-    runs.add_argument(
-        "--format", choices=("json", "table"), default="json", help="output format (default: json)"
-    )
+    for command in (runs, health, queue):
+        command.add_argument(
+            "--format",
+            choices=("json", "table"),
+            default="json",
+            help="output format (default: json)",
+        )
     inspect = commands.add_parser("inspect", help="show run checkpoints and attempts")
     inspect.add_argument("run_id")
     inspect.add_argument(
@@ -389,11 +449,15 @@ def main(argv: list[str] | None = None) -> int:
                         max_expired_leases=args.max_expired_leases,
                         min_completed=args.min_completed,
                     )
-                    print(json.dumps(metrics, indent=2))
+                print(
+                    _health_table(metrics)
+                    if args.format == "table"
+                    else json.dumps(metrics, indent=2)
+                )
+                if "checks" in metrics:
                     return {"passed": 0, "failed": 1, "insufficient_data": 3}[
                         metrics["checks"]["status"]
                     ]
-                print(json.dumps(metrics, indent=2))
             elif args.command == "inspect" and args.format == "json":
                 run = store.run(args.run_id)
                 # Match report/server: never print fencing tokens or key hashes,
@@ -508,7 +572,10 @@ def main(argv: list[str] | None = None) -> int:
                     or args.clear_max_queued
                 ):
                     raise ValueError("queue limits require --configure WORKFLOW")
-                print(json.dumps(store.queue_stats(), indent=2))
+                queues = store.queue_stats()
+                print(
+                    _queue_table(queues) if args.format == "table" else json.dumps(queues, indent=2)
+                )
             elif args.command == "submit":
                 workflow = load_workflow(args.workflow)
                 if not math.isfinite(args.delay) or args.delay < 0:

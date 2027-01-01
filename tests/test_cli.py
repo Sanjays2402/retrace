@@ -166,6 +166,80 @@ class CLITests(unittest.TestCase):
         self.assertEqual(events[-1]["kind"], "run.succeeded")
         self.assertEqual(self.invoke("events", run_id, "--after", str(events[-1]["id"]))[1], "")
 
+    def test_empty_health_and_queue_tables_show_only_headers(self):
+        with Store(self.db):
+            pass
+        for command, column in (("health", "FAILURE RATE"), ("queue", "OLDEST WAIT")):
+            code, out, err = self.invoke(command, "--format", "table")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(len(out.splitlines()), 1)
+            self.assertIn(column, out)
+            with patch("time.time", return_value=200):
+                self.assertEqual(self.invoke(command), self.invoke(command, "--format", "json"))
+
+    def test_health_table_distinguishes_definitions_and_preserves_thresholds(self):
+        workflow = load_workflow("examples.pipeline:workflow")
+        other = Workflow(workflow.name, workflow.tasks, version="other")
+        with Store(self.db) as store:
+            for status in ("failed", "succeeded", "running"):
+                run_id = store.create(workflow)
+                store.db.execute(
+                    "UPDATE runs SET status=?, updated_at=created_at+12, lease_until=1 WHERE id=?",
+                    (status, run_id),
+                )
+            store.create(other)
+
+        args = ("health", "--format", "table")
+        code, out, err = self.invoke(*args)
+        self.assertEqual(code, 0, err)
+        header, *rows = out.splitlines()
+        self.assertIn("EXPIRED LEASES", header)
+        observed = {row.split()[1]: row.split()[2:] for row in rows}
+        self.assertEqual(observed[workflow.fingerprint[:8]], ["3", "50.0%", "12.0s", "1"])
+        self.assertEqual(observed[other.fingerprint[:8]], ["1", "-", "-", "0"])
+        for flag, value, expected, status in (
+            ("--max-expired-leases", "1", 0, "passed"),
+            ("--max-expired-leases", "0", 1, "failed"),
+            ("--max-failure-rate", "0", 3, "insufficient_data"),
+        ):
+            code, out, err = self.invoke(*args, flag, value)
+            self.assertEqual(code, expected, err)
+            self.assertIn(f"Overall: {status}", out)
+            self.assertIn("CHECK", out.splitlines()[0])
+
+    def test_health_table_warns_when_only_recent_runs_are_sampled(self):
+        from retrace.health import workflow_health
+
+        workflow = load_workflow("examples.pipeline:workflow")
+        with Store(self.db) as store:
+            store.create(workflow)
+            store.create(workflow)
+        with patch(
+            "retrace.health.workflow_health",
+            side_effect=lambda store, since: workflow_health(store, since=since, limit=1),
+        ):
+            code, out, err = self.invoke("health", "--format", "table", "--max-expired-leases", "0")
+        self.assertEqual(code, 3, err)
+        self.assertIn("Showing the latest 1 of 2 runs.", out)
+        self.assertIn("Overall: insufficient_data", out)
+
+    def test_queue_table_shows_counts_limits_and_oldest_eligible_wait(self):
+        workflow = load_workflow("examples.pipeline:workflow")
+        other = Workflow("idle", workflow.tasks)
+        with Store(self.db) as store, patch("time.time", return_value=100):
+            store.configure_queue(workflow, max_active=2, max_queued=30)
+            store.configure_queue(other, max_active=None, max_queued=None)
+            store.create(workflow)
+            store.create(workflow, ready_at=300)
+        with patch("time.time", return_value=165):
+            code, out, err = self.invoke("queue", "--format", "table")
+        self.assertEqual(code, 0, err)
+        header, busy, idle = out.splitlines()
+        self.assertIn("MAX QUEUED", header)
+        self.assertEqual(busy.split()[2:], ["1", "1", "0", "0", "0", "0", "2", "30", "1m", "5s"])
+        self.assertEqual(idle.split()[2:], ["0"] * 6 + ["unlimited", "unlimited", "-"])
+        self.assertNotIn("None", out)
+
     def test_runs_table_is_aligned_and_safe_for_terminals(self):
         workflow = load_workflow("examples.pipeline:workflow")
         with Store(self.db) as store:
